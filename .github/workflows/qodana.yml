@@ -1,0 +1,44 @@
+# Qodana (configuration: qodana.yaml), the step of scripts/check.sh that runs for a release only: on a v* tag.
+# It needs the repository secret QODANA_TOKEN (a Qodana Cloud project token) and fails without it: a tag must
+# never pass on a scan that did not run.
+name: Qodana
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qodana-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qodana:
+    name: Qodana
+    runs-on: ${{ fromJSON('["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The release archive of the Qodana CLI, checked against a SHA-256 written here before anything in it runs.
+      - name: Install the Qodana CLI
+        env:
+          QODANA_CLI_VERSION: "2026.2.2"
+          QODANA_CLI_SHA256: b1fc01fb5825f4c6382f9cedcfe97d4a8eeaaddc9f5384a3b5870ca63e231c6f
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP:?}/qodana_linux_x86_64.tar.gz"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/JetBrains/qodana-cli/releases/download/v${QODANA_CLI_VERSION}/qodana_linux_x86_64.tar.gz"
+          echo "${QODANA_CLI_SHA256}  ${archive}" | sha256sum --check --strict -
+          rm -rf "${RUNNER_TEMP:?}/qodana-bin"
+          mkdir "${RUNNER_TEMP:?}/qodana-bin"
+          tar -xzf "$archive" -C "${RUNNER_TEMP:?}/qodana-bin" qodana
+          echo "${RUNNER_TEMP:?}/qodana-bin" >>"${GITHUB_PATH:?}"
+      - name: Qodana scan
+        env:
+          QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+        run: scripts/check.sh qodana

@@ -5,12 +5,15 @@
 #   uv run pre-commit run --all-files --hook-stage pre-push    # the push stage, as on git push
 #   uv run pre-commit run --hook-stage manual gate-qodana      # one gate step (gate-<step>)
 # Commit stage: fast checks of what is staged (pre-commit stashes the rest meanwhile). Commit
-# message: the privacy guard. Push stage: the privacy guard on every pushed commit, then the whole
-# gate of scripts/check.sh, one hook per step in its order, on a clean checkout of the pushed
-# commit. After checkout and merge: uv sync keeps .venv on uv.lock. GitNexus (opt-in per clone): the
-# code graph is refreshed after commit, merge, rewrite and branch checkout; push fails on import cycles.
-# The hooks call uv, uvx and docker (and the qodana CLI at push): they must be on the PATH of
-# whatever runs git. `git push --no-verify` skips the push stage; SKIP=gate-qodana skips one hook.
+# message: the privacy guard. Push stage: the privacy guard on every pushed commit, then the ruff and
+# mypy steps of scripts/check.sh on a clean checkout of the pushed commit. The slow steps are in no
+# git hook: pytest, semgrep, trivy and mutmut run in CI on every pull request
+# (.github/workflows/ci.yml), Qodana on a v* tag (.github/workflows/qodana.yml); each also runs by
+# hand as a manual-stage hook. After checkout and merge: uv sync keeps .venv on uv.lock. GitNexus
+# (opt-in per clone): the code graph is refreshed after commit, merge, rewrite and branch checkout;
+# push fails on import cycles.
+# The hooks call uv: it must be on the PATH of whatever runs git. `git push --no-verify` skips the
+# push stage; SKIP=gate-mypy skips one hook.
 minimum_pre_commit_version: 4.4.0 # language: unsupported (formerly system)
 default_install_hook_types: [pre-commit, commit-msg, pre-push, post-checkout, post-merge, post-commit, post-rewrite]
 default_stages: [pre-commit]
@@ -67,14 +70,6 @@ repos:
         language: unsupported
         types_or: [python, pyi, toml]
         pass_filenames: false # the whole program, as configured in [tool.mypy]
-      - id: pytest
-        name: pytest, 100% line and branch coverage
-        # Always: the tests compare the scripts' output with the committed data files.
-        entry: uv run --locked pytest -q --cov
-        language: unsupported
-        pass_filenames: false
-        always_run: true
-
       # ---- commit message ----
       - id: git-guard-message
         name: git-guard (commit message)
@@ -82,10 +77,10 @@ repos:
         language: unsupported
         stages: [commit-msg]
 
-      # ---- push stage: every pushed commit, then the gate in its order ----
+      # ---- push stage: every pushed commit, then the fast gate steps ----
       # pre-commit tells the hooks about the first pushed ref only, so this one reads every commit
       # of the local branches and tags that the remote lacks; fail_fast: a failed check stops the
-      # push stage before the slow steps.
+      # push stage.
       - id: git-guard-pushed
         name: git-guard (every local commit the remote lacks, and its message)
         entry: uv run --locked python scripts/git_guard.py pushed
@@ -120,7 +115,7 @@ repos:
         always_run: true
         require_serial: true
         fail_fast: true
-        stages: [pre-push, manual]
+        stages: [manual]
       - id: gate-ruff
         name: gate 2/7 ruff
         entry: scripts/check.sh ruff
@@ -147,7 +142,7 @@ repos:
         always_run: true
         require_serial: true
         fail_fast: true
-        stages: [pre-push, manual]
+        stages: [manual]
       - id: gate-semgrep
         name: gate 5/7 semgrep (network)
         entry: scripts/check.sh semgrep
@@ -156,7 +151,7 @@ repos:
         always_run: true
         require_serial: true
         fail_fast: true
-        stages: [pre-push, manual]
+        stages: [manual]
       - id: gate-trivy
         name: gate 6/7 trivy (Docker, network)
         entry: scripts/check.sh trivy
@@ -165,7 +160,7 @@ repos:
         always_run: true
         require_serial: true
         fail_fast: true
-        stages: [pre-push, manual]
+        stages: [manual]
       - id: gate-mutmut
         name: gate 7/7 mutmut, every mutant killed
         entry: scripts/check.sh mutmut
@@ -174,7 +169,7 @@ repos:
         always_run: true
         require_serial: true
         fail_fast: true
-        stages: [pre-push, manual]
+        stages: [manual]
 
       # ---- GitNexus code graph: opt-in per clone, a no-op until `gitnexus analyze --index-only --pdg` ran once ----
       - id: gitnexus-analyze
