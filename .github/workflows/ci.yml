@@ -1,0 +1,43 @@
+# The steps of scripts/check.sh too slow for a git hook, on every pull request into main, on GitHub-hosted
+# machines (free for a public repository). Qodana, the remaining step, runs on a v* tag (qodana.yml).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      UV_PYTHON: "3.14"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.17"
+      # One step per check, and each runs even when an earlier one failed. pytest keeps the 100% line and branch
+      # coverage of pyproject.toml; semgrep and trivy are the versions pinned in scripts/check.sh (trivy runs in
+      # Docker); mutmut fails on any mutant left alive.
+      - name: pytest, 100% coverage
+        run: scripts/check.sh pytest
+      - name: semgrep
+        if: ${{ !cancelled() }}
+        run: scripts/check.sh semgrep
+      - name: trivy
+        if: ${{ !cancelled() }}
+        run: scripts/check.sh trivy
+      - name: mutmut
+        if: ${{ !cancelled() }}
+        run: scripts/check.sh mutmut

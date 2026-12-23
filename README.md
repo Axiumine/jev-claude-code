@@ -124,6 +124,8 @@ scripts/check.sh                 # qodana -> ruff -> mypy -> pytest -> semgrep -
 scripts/check.sh pytest mutmut   # any subset, still in that order
 ```
 
+CI runs pytest, semgrep, trivy and mutmut on every pull request into `main` (`.github/workflows/ci.yml`), and Qodana on a `v*` tag (`.github/workflows/qodana.yml`, repository secret `QODANA_TOKEN`).
+
 The gate needs Docker (Qodana, Trivy), the [Qodana CLI](https://www.jetbrains.com/help/qodana/qodana-cli.html) and `QODANA_TOKEN` (Ultimate Plus), taken from the environment or from a `QODANA_TOKEN=...` line in `.env` (git-ignored). pytest fails under 100% line and branch coverage, and mutmut fails on any mutant left alive. The tests compare each script's output with the committed file, so rerun the build scripts after editing their inputs. The first run needs network: it pulls the Qodana and Trivy images, the semgrep rule packs and the Trivy vulnerability database.
 
 ### Git hooks
@@ -132,13 +134,13 @@ The hooks are managed by [pre-commit](https://pre-commit.com) (`.pre-commit-conf
 
 | Moment | Checks |
 |---|---|
-| commit (staged files) | file hygiene (large files, merge markers, JSON/TOML/YAML, private keys), gitleaks (`.gitleaks.toml`), `scripts/git_guard.py`, `uv lock --check`, ruff lint and format, mypy, pytest with 100% coverage |
+| commit (staged files) | file hygiene (large files, merge markers, JSON/TOML/YAML, private keys), gitleaks (`.gitleaks.toml`), `scripts/git_guard.py`, `uv lock --check`, ruff lint and format, mypy |
 | commit message | `scripts/git_guard.py` |
-| push | `scripts/git_guard.py` on every local commit the remote lacks; the pushed commit must be checked out with nothing uncommitted; then the whole gate in order, one hook per step |
+| push | `scripts/git_guard.py` on every local commit the remote lacks; the pushed commit must be checked out with nothing uncommitted; then the gate's ruff and mypy steps |
 | after checkout and merge | `uv sync --locked` |
 | after commit, merge, rewrite, branch checkout (GitNexus) | refresh of the GitNexus code graph; at push, a check for import cycles |
 
-`scripts/git_guard.py` blocks private claude.ai and Qodana Cloud links, env files, OpenRouter keys and `QODANA_TOKEN` values: in the whole content of every staged file, in commit messages, and at push in every commit, merge result and annotated tag message the remote lacks. A line meant to hold one carries the marker `git-guard: allow`. One gap: a push of nothing but a tag whose commit the remote already has runs no pre-commit hook, so that tag's message is not checked. A push takes a few minutes, most of it Qodana. `SKIP=gate-qodana git push` skips one hook, `uv run pre-commit run --hook-stage manual gate-mutmut` runs one gate step alone. The hooks call `uv`, `docker` and `qodana`, so they must be on the `PATH` of whatever runs git. The GitNexus hooks are opt-in per clone: they do nothing until `gitnexus analyze --index-only --pdg` has been run once (`.gitnexusignore` keeps the tests and the research data out of the graph).
+`scripts/git_guard.py` blocks private claude.ai and Qodana Cloud links, env files, OpenRouter keys and `QODANA_TOKEN` values: in the whole content of every staged file, in commit messages, and at push in every commit, merge result and annotated tag message the remote lacks. A line meant to hold one carries the marker `git-guard: allow`. One gap: a push of nothing but a tag whose commit the remote already has runs no pre-commit hook, so that tag's message is not checked. The slow gate steps are in no git hook (CI runs them, above). `SKIP=gate-mypy git push` skips one hook, `uv run pre-commit run --hook-stage manual gate-mutmut` runs one gate step alone. The hooks call `uv`, so it must be on the `PATH` of whatever runs git. The GitNexus hooks are opt-in per clone: they do nothing until `gitnexus analyze --index-only --pdg` has been run once (`.gitnexusignore` keeps the tests and the research data out of the graph).
 
 ## Security and privacy
 
