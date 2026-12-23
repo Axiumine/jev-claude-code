@@ -1,6 +1,5 @@
-# The steps of scripts/check.sh too slow for a git hook, on every pull request into main. A pull request from a
-# fork runs on a GitHub-hosted machine, never on a self-hosted runner. Qodana, the remaining step, runs on a
-# v* tag (qodana.yml).
+# The steps of scripts/check.sh too slow for a git hook, on every pull request into main, on GitHub-hosted
+# machines (free for a public repository). Qodana, the remaining step, runs on a v* tag (qodana.yml).
 name: CI
 
 on:
@@ -17,7 +16,7 @@ concurrency:
 jobs:
   gate:
     name: gate
-    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-latest"]') || github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       UV_PYTHON: "3.14"
